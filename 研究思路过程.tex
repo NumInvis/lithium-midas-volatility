@@ -1,0 +1,458 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[UTF8]{ctex}
+\usepackage{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{float}
+\usepackage{hyperref}
+\usepackage{natbib}
+\usepackage{setspace}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usepackage{xcolor}
+
+\geometry{left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm}
+
+\title{\textbf{基于混频数据抽样（MIDAS）的碳酸锂期货市场波动率预测}\\[0.5em]}
+
+\author{}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{spacing}{1.5}
+
+\section{文献阅读与分析过程}
+
+\subsection{文献清单与核心内容梳理}
+
+
+\begin{table}[H]
+\centering
+\caption{文献清单与核心内容}
+\begin{tabular}{p{7cm}p{6cm}}
+\toprule
+\textbf{文献} & \textbf{核心贡献} \\
+\midrule
+Christensen et al. (2023): A Machine Learning Approach to Volatility & 系统比较机器学习模型（岭回归、LASSO、弹性网络、随机森林、梯度提升、神经网络）与HAR模型在波动率预测中的表现；提出累积局部效应（ALE）方法评估变量重要性 \\
+\midrule
+Kristjanpoller (2024): A hybrid econometrics and machine learning based modeling of realized volatility of natural gas & 提出HAR与LSTM的混合预测框架；动态选择每日最优模型；分析金融资产对天然气波动率的时变影响 \\
+\midrule
+Pan et al. (2024): Modeling and forecasting stock return volatility using the HAR-GARCH & 提出HAR-GARCH-NIG模型；引入熵倾斜技术整合VIX前瞻性信息；进行密度预测 \\
+\midrule
+Gunnarsson et al. (2024): Prediction of realized volatility and implied volatility indices using AI and machine learning: A review & 系统性综述AI/ML在波动率预测中的应用；识别研究趋势与空白；强调可解释AI的重要性 \\
+\midrule
+马嫣然等 (2024): 谁是驱动中国原油期货价格波动的关键信息 & 构建六类预测因子；应用GARCH-MIDAS模型；发现不同时间尺度下驱动因素的差异性 \\
+\midrule
+冯凌秉等 (2025): 中国贵金属期货市场的波动率预测——基于梯度提升树模型和可解释性工具的融合研究 & 比较GBDT模型（XGBoost、LightGBM、CatBoost）在贵金属期货预测中的表现；融合SHAP值进行可解释性分析 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{关键方法论识别}
+
+\subsubsection{已实现波动率（Realized Volatility, RV）测度}
+
+根据Andersen and Bollerslev (1998)及Barndorff-Nielsen and Shephard (2002)，已实现波动率通过高频收益率平方和计算：
+
+\begin{equation}
+RV_t = \sum_{j=1}^{M} r_{t,j}^2
+\end{equation}
+
+其中，$r_{t,j}$表示第$t$日第$j$个高频区间的对数收益率，$M$为日内采样次数。
+
+冯凌秉等 (2025)针对中国期货市场夜盘交易特点，提出扩展的RV计算公式：
+
+\begin{equation}
+RV_t = \sum_{j=1}^{M_1} (r_{t-1,j}^{night})^2 + (r_{t-1}^{overnight})^2 + \sum_{j=1}^{M_2} (r_{t,j}^{day})^2
+\end{equation}
+
+该公式区分夜盘收益、隔夜收益和日盘收益，更准确地刻画中国期货市场的波动特征。
+
+\subsubsection{HAR-RV模型}
+
+Corsi (2009)提出的异质自回归模型（HAR-RV）基于异质市场假说，将不同投资期限（日、周、月）的市场参与者纳入统一框架：
+
+\begin{equation}
+RV_{t+1} = \beta_0 + \beta_d RV_t + \beta_w RV_t^{(w)} + \beta_m RV_t^{(m)} + \varepsilon_{t+1}
+\end{equation}
+
+其中：
+\begin{align}
+RV_t^{(w)} &= \frac{1}{5}\sum_{i=1}^{5}RV_{t-i+1} \\
+RV_t^{(m)} &= \frac{1}{22}\sum_{i=1}^{22}RV_{t-i+1}
+\end{align}
+
+该模型能够复现波动率的长记忆性特征，且估计简便（OLS即可），成为波动率预测领域的基准模型。
+
+\subsubsection{GARCH-MIDAS模型}
+
+Engle et al. (2013)提出的GARCH-MIDAS模型将GARCH的短期动态与MIDAS的长期成分相结合。模型设定为：
+
+收益率方程：
+\begin{equation}
+r_{i,t} = \mu + \sqrt{\tau_t \cdot g_{i,t}} \varepsilon_{i,t}, \quad \varepsilon_{i,t} \sim N(0,1)
+\end{equation}
+
+短期成分（GARCH部分）：
+\begin{equation}
+g_{i,t} = (1-\alpha-\beta) + \alpha \frac{(r_{i-1,t}-\mu)^2}{\tau_t} + \beta g_{i-1,t}
+\end{equation}
+
+长期成分（MIDAS部分）：
+\begin{equation}
+\tau_t = m + \theta \sum_{k=1}^{K} \varphi_k(\omega) X_{t-k}
+\end{equation}
+
+权重函数采用Beta滞后结构：
+\begin{equation}
+\varphi_k(\omega) = \frac{(k/K)^{\omega_1-1} \cdot (1-k/K)^{\omega_2-1}}{\sum_{j=1}^{K}(j/K)^{\omega_1-1} \cdot (1-j/K)^{\omega_2-1}}
+\end{equation}
+
+马嫣然等 (2024)将该模型应用于中国原油期货，发现六类预测因子能显著改善波动率预测精度。
+
+\subsubsection{机器学习模型}
+
+\textbf{1. 正则化线性模型}
+
+Christensen et al. (2023)评估以下正则化方法：
+
+岭回归（Ridge）：
+\begin{equation}
+\hat{\beta} = \arg\min_\beta \left\{ \sum_{t=1}^{T}(RV_{t+1} - \beta_0 - \beta'Z_t)^2 + \lambda \sum_{j=1}^{J}\beta_j^2 \right\}
+\end{equation}
+
+LASSO：
+\begin{equation}
+\hat{\beta} = \arg\min_\beta \left\{ \sum_{t=1}^{T}(RV_{t+1} - \beta_0 - \beta'Z_t)^2 + \lambda \sum_{j=1}^{J}|\beta_j| \right\}
+\end{equation}
+
+弹性网络（Elastic Net）：
+\begin{equation}
+\hat{\beta} = \arg\min_\beta \left\{ \sum_{t=1}^{T}(RV_{t+1} - \beta_0 - \beta'Z_t)^2 + \lambda \left[ \alpha\sum_{j=1}^{J}\beta_j^2 + (1-\alpha)\sum_{j=1}^{J}|\beta_j| \right] \right\}
+\end{equation}
+
+\textbf{2. 梯度提升决策树（GBDT）}
+
+冯凌秉等 (2025)系统比较三种GBDT模型：
+
+XGBoost的目标函数：
+\begin{equation}
+\text{Obj}^{(t)} = \sum_{i=1}^{n} l(y_i, \hat{y}_i^{(t-1)} + f_t(x_i)) + \sum_{t=1}^{k}\Omega(f_t)
+\end{equation}
+
+其中，$\Omega(f_t) = \gamma T + \frac{1}{2}\lambda\|w\|^2$为正则化项，$T$为叶子节点数，$w$为叶子权重。
+
+\textbf{3. 长短期记忆网络（LSTM）}
+
+Kristjanpoller (2024)采用LSTM捕捉波动率的非线性动态。LSTM的核心是门控机制：
+
+遗忘门：
+\begin{equation}
+f_t = \sigma(W_f \cdot [h_{t-1}, x_t] + b_f)
+\end{equation}
+
+输入门：
+\begin{equation}
+i_t = \sigma(W_i \cdot [h_{t-1}, x_t] + b_i)
+\end{equation}
+
+候选记忆：
+\begin{equation}
+\tilde{C}_t = \tanh(W_C \cdot [h_{t-1}, x_t] + b_C)
+\end{equation}
+
+记忆更新：
+\begin{equation}
+C_t = f_t \cdot C_{t-1} + i_t \cdot \tilde{C}_t
+\end{equation}
+
+输出门：
+\begin{equation}
+o_t = \sigma(W_o \cdot [h_{t-1}, x_t] + b_o)
+\end{equation}
+
+隐藏状态：
+\begin{equation}
+h_t = o_t \cdot \tanh(C_t)
+\end{equation}
+
+\subsubsection{模型评估方法}
+
+\textbf{1. 损失函数}
+
+均方根误差（RMSE）：
+\begin{equation}
+RMSE = \sqrt{\frac{1}{n}\sum_{t=1}^{n}(RV_{t}^{forecast} - RV_t)^2}
+\end{equation}
+
+平均绝对误差（MAE）：
+\begin{equation}
+MAE = \frac{1}{n}\sum_{t=1}^{n}|RV_{t}^{forecast} - RV_t|
+\end{equation}
+
+QLIKE损失函数：
+\begin{equation}
+QLIKE = \frac{1}{n}\sum_{t=1}^{n}\left[\ln(RV_{t}^{forecast}) + \frac{RV_t}{RV_{t}^{forecast}}\right]
+\end{equation}
+
+\textbf{2. 统计检验}
+
+Diebold-Mariano (DM)检验：
+\begin{equation}
+DM = \frac{\bar{d}}{\sqrt{\hat{V}(\bar{d})/n}} \sim N(0,1)
+\end{equation}
+
+其中，$d_t = L(e_{1t}) - L(e_{2t})$为两个模型预测损失之差。
+
+Clark-West (CW)检验：用于检验嵌套模型的预测能力差异。
+
+模型置信集（MCS）检验（Hansen et al., 2011）：从候选模型集合中筛选出表现最优的模型子集。
+
+\textbf{3. 经济价值评估}
+
+已实现效用框架（Bollerslev et al., 2018）：
+\begin{equation}
+U(RV_{i,t}^{forecast}) = \frac{1}{n}\sum_{t=1}^{n}\left[\frac{SR^2}{\gamma}\sqrt{\frac{RV_t}{RV_{i,t}^{forecast}}} - \frac{1}{2}\frac{RV_t}{RV_{i,t}^{forecast}}\right]
+\end{equation}
+
+其中，$SR$为夏普比率，$\gamma$为风险厌恶系数。
+
+\subsubsection{可解释性方法}
+
+冯凌秉等 (2025)采用SHAP (SHapley Additive exPlanation) 值分析特征变量的贡献：
+
+\begin{equation}
+\phi_j = \sum_{S \subseteq N \setminus \{j\}} \frac{|S|!(|N|-|S|-1)!}{|N|!}[f_{S \cup \{j\}}(x_{S \cup \{j\}}) - f_S(x_S)]
+\end{equation}
+
+其中，$\phi_j$表示第$j$个特征的SHAP值，$N$为所有特征的集合，$S$为不包含特征$j$的特征子集。
+
+\subsection{文献比较与启示}
+
+\begin{table}[H]
+\centering
+\caption{不同研究的方法论比较}
+\begin{tabular}{p{3cm}p{3cm}p{3cm}p{3.5cm}}
+\toprule
+\textbf{研究} & \textbf{标的资产} & \textbf{核心模型} & \textbf{创新点} \\
+\midrule
+Christensen et al. (2023) & 道琼斯成分股 & ML vs HAR & 系统比较多种ML方法；ALE变量重要性 \\
+Kristjanpoller (2024) & 天然气期货 & HAR + LSTM & 动态模型选择；日度最优模型识别 \\
+Pan et al. (2024) & 标普500指数 & HAR-GARCH-NIG & 熵倾斜技术；VIX信息整合 \\
+马嫣然等 (2024) & 中国原油期货 & GARCH-MIDAS & 六类预测因子；不同时间尺度分析 \\
+冯凌秉等 (2025) & 贵金属期货 & GBDT & SHAP可解释性；多种GBDT比较 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{关键启示：}
+
+\begin{enumerate}
+\item \textbf{模型选择}：没有单一模型在所有情况下都最优，需要根据数据特征和市场环境动态选择。
+
+\item \textbf{混频数据}：MIDAS框架能有效整合高频波动率数据与低频宏观数据，避免信息损失。
+
+\item \textbf{机器学习优势}：GBDT模型（特别是XGBoost）在多项研究中表现优异，能够捕捉非线性关系。
+
+\item \textbf{可解释性需求}：机器学习模型的"黑箱"特性需要通过SHAP等工具进行解释，以增强研究的实用价值。
+
+\item \textbf{预测因子}：外生变量（特别是市场情绪、宏观经济、产业链数据）能显著提升预测精度。
+\end{enumerate}
+
+\section{研究问题识别}
+
+\subsection{现有研究空白}
+
+基于文献综述，识别以下研究空白：
+
+\begin{enumerate}
+\item \textbf{标的资产空白}：碳酸锂期货（2021年7月在广州期货交易所上市）的波动率预测研究几乎空白，现有大宗商品波动率研究集中于原油、黄金、天然气等传统品种。
+
+\item \textbf{产业链特性}：碳酸锂作为新能源产业链核心原材料，其价格波动受产业链上下游（锂矿开采、电池制造、新能源汽车销售）多重因素影响，现有研究未充分考虑产业链特性。
+
+\item \textbf{政策敏感性}：中国新能源产业政策频繁调整，政策事件对碳酸锂价格波动的影响机制尚不明确。
+
+\item \textbf{方法整合}：现有研究多采用单一方法（纯计量经济学或纯机器学习），缺乏GARCH-MIDAS与机器学习的深度融合。
+\end{enumerate}
+
+\subsection{研究问题}
+
+拟解决以下核心问题：
+
+\begin{enumerate}[label=\textbf{RQ\arabic*:}]
+\item GARCH-MIDAS模型能否有效预测碳酸锂期货市场的波动率？与基准模型（HAR-RV、GARCH）相比，预测精度是否有显著提升？
+
+\item 哪些预测因子对碳酸锂期货波动率具有显著预测能力？这些因子的重要性是否随时间变化？
+
+\item 机器学习模型（特别是GBDT）与GARCH-MIDAS模型相比，在碳酸锂波动率预测中的表现如何？混合模型能否进一步提升预测精度？
+
+\item 不同市场状态下（高波动vs低波动、牛市vs熊市），预测因子的相对重要性是否存在差异？
+\end{enumerate}
+
+\section{研究设计}
+
+\subsection{数据需求分析}
+
+基于文献中使用的数据类型，确定数据需求：
+
+\begin{table}[H]
+\centering
+\caption{数据需求清单}
+\begin{tabular}{p{2.5cm}p{4cm}p{2cm}p{3.5cm}}
+\toprule
+\textbf{数据类型} & \textbf{具体指标} & \textbf{频率} & \textbf{数据来源} \\
+\midrule
+核心数据 & 碳酸锂期货价格、成交量、持仓量 & 5分钟/日度 & 广期所、Wind \\
+\midrule
+现货数据 & 电池级碳酸锂现货价格 & 日度 & SMM、百川盈孚 \\
+\midrule
+产业链数据 & 氢氧化锂价格、钴镍价格 & 日度 & SMM、期货交易所 \\
+\midrule
+需求端数据 & 新能源汽车销量、动力电池装机量 & 月度 & 中汽协、动力电池联盟 \\
+\midrule
+供给端数据 & 碳酸锂产量、锂辉石进口量/价格 & 月度 & 国家统计局、海关总署 \\
+\midrule
+宏观数据 & M2、PMI、工业增加值、汇率 & 月度/日度 & 央行、国家统计局 \\
+\midrule
+市场情绪 & 百度搜索指数、期货持仓变化 & 日度 & 百度指数、交易所 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{样本期间}：
+\begin{itemize}
+\item 训练期：2023年7月-2024年6月（约1年）
+\item 测试期：2024年7月-2024年12月（约0.5年）
+\end{itemize}
+
+\textbf{注}：碳酸锂期货2023年7月21日才在广州期货交易所正式上市交易，因此实际可用数据从2023年7月开始。
+
+\subsection{模型设定}
+
+\subsubsection{基准模型}
+
+\textbf{模型1：HAR-RV}
+\begin{equation}
+RV_{t+1} = \beta_0 + \beta_d RV_t + \beta_w RV_t^{(w)} + \beta_m RV_t^{(m)} + \varepsilon_{t+1}
+\end{equation}
+
+\textbf{模型2：GARCH(1,1)}
+\begin{equation}
+\sigma_t^2 = \omega + \alpha r_{t-1}^2 + \beta \sigma_{t-1}^2
+\end{equation}
+
+\subsubsection{核心模型：GARCH-MIDAS}
+
+\begin{align}
+r_{i,t} &= \mu + \sqrt{\tau_t \cdot g_{i,t}} \varepsilon_{i,t}, \quad \varepsilon_{i,t} \sim N(0,1) \\
+g_{i,t} &= (1-\alpha-\beta) + \alpha \frac{(r_{i-1,t}-\mu)^2}{\tau_t} + \beta g_{i-1,t} \\
+\tau_t &= m + \theta \sum_{k=1}^{K} \varphi_k(\omega) X_{t-k}
+\end{align}
+
+候选$X$变量（基于马嫣然等2024的六类因子框架）：
+\begin{enumerate}
+\item 供需因子：碳酸锂产量（月度）、新能源车销量（月度）
+\item 产业链因子：锂辉石价格（周度）、钴镍期货波动率（日度）
+\item 宏观金融因子：M2增速（月度）、人民币汇率（日度）
+\item 市场情绪因子：百度搜索指数（日度）、持仓量变化（日度）
+\end{enumerate}
+
+\subsubsection{机器学习模型}
+
+\textbf{模型3：XGBoost}
+
+输入特征向量：
+\begin{equation}
+\mathbf{X}_t = [RV_t, RV_t^{(w)}, RV_t^{(m)}, X_t^{(1)}, X_t^{(2)}, ..., X_t^{(p)}]'
+\end{equation}
+
+\textbf{模型4：LightGBM}
+
+采用直方图算法和GOSS采样提高效率。
+
+\subsubsection{混合模型}
+
+\textbf{模型5：GARCH-MIDAS-XGBoost}
+
+两阶段建模：
+\begin{enumerate}
+\item 第一阶段：估计GARCH-MIDAS模型，提取长期成分$\hat{\tau}_t$和残差$\hat{\varepsilon}_t$
+\item 第二阶段：将$\hat{\tau}_t$、$\hat{\varepsilon}_t$及其他特征输入XGBoost，学习非线性模式
+\end{enumerate}
+
+\subsection{预测评估设计}
+
+\subsubsection{滚动预测方案}
+
+采用向前一步滚动预测（参考冯凌秉等2025）：
+
+\begin{enumerate}
+\item 设定滚动窗口长度（如500个交易日）
+\item 使用窗口内数据训练模型
+\item 预测下一期波动率
+\item 窗口向前移动一日，重复步骤1-3
+\end{enumerate}
+
+\subsubsection{评估指标}
+
+\begin{table}[H]
+\centering
+\caption{模型评估指标体系}
+\begin{tabular}{p{3cm}p{4cm}p{5cm}}
+\toprule
+\textbf{评估维度} & \textbf{具体指标} & \textbf{用途} \\
+\midrule
+点预测精度 & RMSE, MAE, MSE & 比较预测值与实际值的偏差 \\
+\midrule
+相对预测能力 & $R^2_{oos}$, CW检验 & 评估相对于基准模型的改进 \\
+\midrule
+模型比较 & DM检验, MCS检验 & 检验模型间差异的显著性 \\
+\midrule
+经济价值 & 已实现效用 & 评估预测的经济意义 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{可解释性分析设计}
+
+采用SHAP值分析（参考冯凌秉等2025）：
+
+\begin{enumerate}
+\item 计算每个特征在不同时间点对预测值的贡献
+\item 识别关键驱动因素的时变特征
+\item 分市场状态（高/低波动）分析因子重要性差异
+\end{enumerate}
+
+\section{研究局限性与注意事项}
+
+\subsection{已知局限性}
+
+\begin{enumerate}
+\item \textbf{样本长度限制}：碳酸锂期货2023年7月21日才在广期所上市，至2024年底仅约1.5年数据，样本量有限，可能影响模型估计的稳定性。
+
+\item \textbf{数据质量}：高频数据可能存在市场微观结构噪声，需要进行噪声修正（如采用Zhang et al. 2005的两尺度实现波动率）。
+
+\item \textbf{模型复杂度}：GARCH-MIDAS模型参数较多，在短样本下可能存在估计困难。
+\end{enumerate}
+
+\subsection{应对策略}
+
+\begin{enumerate}
+\item 采用滚动窗口设计，最大化利用可用数据
+\item 使用5分钟或15分钟频率降低微观结构噪声影响
+\item 对MIDAS权重参数施加合理约束（如$\omega_1=1$）简化估计
+\item 进行多组稳健性检验验证结果可靠性
+\end{enumerate}
+
+
+
+\end{spacing}
+
+\end{document}
