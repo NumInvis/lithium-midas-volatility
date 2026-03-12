@@ -22,7 +22,11 @@
 │   ├── README.md                      # 代码说明
 │   ├── data_collection.py             # 数据获取模块
 │   ├── rv_measures.py                 # 已实现波动率测度
-│   ├── models.py                      # 预测模型
+│   ├── models.py                      # HAR-RV和GARCH-MIDAS模型
+│   ├── ml_models.py                   # 机器学习模型(XGBoost/LightGBM/CatBoost)
+│   ├── interpretability.py            # SHAP可解释性分析
+│   ├── visualization.py               # 可视化图表生成
+│   ├── database_schema.sql            # 数据库结构定义
 │   └── requirements.txt               # Python依赖
 ├── papers/                            # 参考文献
 │   └── (论文PDF文件)

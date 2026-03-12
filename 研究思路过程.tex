@@ -430,28 +430,113 @@ g_{i,t} &= (1-\alpha-\beta) + \alpha \frac{(r_{i-1,t}-\mu)^2}{\tau_t} + \beta g_
 \item 分市场状态（高/低波动）分析因子重要性差异
 \end{enumerate}
 
-\section{研究局限性与注意事项}
+\section{算法实现与代码结构}
 
-\subsection{已知局限性}
+\subsection{数据库设计}
+
+基于SQLite设计数据库结构，包含以下核心表：
+
+\begin{table}[H]
+\centering
+\caption{数据库表结构}
+\begin{tabular}{p{3cm}p{4cm}p{5cm}}
+\toprule
+\textbf{表名} & \textbf{主要字段} & \textbf{用途} \\
+\midrule
+price\_data & symbol, timestamp, open, high, low, close, volume & 存储高频价格数据 \\
+\midrule
+rv\_measures & date, rv, rv\_pos, rv\_neg, bv, jump & 存储RV测度计算结果 \\
+\midrule
+external\_factors & date, 各类因子 & 存储外部预测因子 \\
+\midrule
+models & model\_name, model\_type, hyperparameters & 存储模型信息 \\
+\midrule
+predictions & model\_id, date, predicted\_rv, actual\_rv & 存储预测结果 \\
+\midrule
+model\_performance & model\_id, rmse, mae, qlike, r2\_oos & 存储模型性能评估 \\
+\midrule
+feature\_importance & model\_id, feature\_name, shap\_value & 存储SHAP特征重要性 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{代码模块结构}
+
+\begin{verbatim}
+code/
+├── data_collection.py          # 数据获取模块
+├── rv_measures.py              # 已实现波动率测度
+├── models.py                   # HAR-RV和GARCH-MIDAS模型
+├── ml_models.py                # 机器学习模型
+│   ├── XGBoostModel           # XGBoost回归
+│   ├── LightGBMModel          # LightGBM回归
+│   ├── CatBoostModel          # CatBoost回归
+│   ├── RandomForestModel      # 随机森林
+│   └── ElasticNetModel        # 弹性网络
+├── interpretability.py         # SHAP可解释性分析
+├── visualization.py            # 可视化图表生成
+└── database_schema.sql         # 数据库结构定义
+\end{verbatim}
+
+\subsection{算法运行流程}
 
 \begin{enumerate}
-\item \textbf{样本长度限制}：碳酸锂期货2023年7月21日才在广期所上市，至2024年底仅约1.5年数据，样本量有限，可能影响模型估计的稳定性。
+\item \textbf{数据获取阶段}
+\begin{itemize}
+\item 从聚宽平台获取碳酸锂期货高频数据
+\item 计算已实现波动率(RV)及其分解成分
+\item 收集外部预测因子数据
+\end{itemize}
 
-\item \textbf{数据质量}：高频数据可能存在市场微观结构噪声，需要进行噪声修正（如采用Zhang et al. 2005的两尺度实现波动率）。
+\item \textbf{模型训练阶段}
+\begin{itemize}
+\item 采用向前一步滚动预测框架
+\item 训练HAR-RV、GARCH-MIDAS基准模型
+\item 训练机器学习模型(XGBoost、LightGBM等)
+\item 构建GARCH-MIDAS-ML混合模型
+\end{itemize}
 
-\item \textbf{模型复杂度}：GARCH-MIDAS模型参数较多，在短样本下可能存在估计困难。
+\item \textbf{评估分析阶段}
+\begin{itemize}
+\item 计算RMSE、MAE、QLIKE等损失函数
+\item 进行DM检验、MCS检验
+\item 计算CumSFE曲线
+\item 评估方向准确率
+\end{itemize}
+
+\item \textbf{可解释性分析阶段}
+\begin{itemize}
+\item 计算SHAP值分析特征重要性
+\item 分市场状态(高/低波动)分析
+\item 识别时变特征贡献
+\end{itemize}
 \end{enumerate}
 
-\subsection{应对策略}
+\subsection{可视化输出}
+
+生成以下图表用于LaTeX文档：
+\begin{itemize}
+\item RV时间序列图及分解图
+\item 多模型预测结果对比图
+\item CumSFE累积预测误差图
+\item 特征重要性条形图
+\item 滚动样本外$R^2$图
+\item 模型性能指标对比图
+\end{itemize}
+
+\section{待解决问题}
+
+以下问题需要进一步研究或数据验证：
 
 \begin{enumerate}
-\item 采用滚动窗口设计，最大化利用可用数据
-\item 使用5分钟或15分钟频率降低微观结构噪声影响
-\item 对MIDAS权重参数施加合理约束（如$\omega_1=1$）简化估计
-\item 进行多组稳健性检验验证结果可靠性
+\item 碳酸锂期货的具体交易时间、合约规则需要确认，以准确计算已实现波动率。
+
+\item 部分产业链数据（如锂辉石进口价格）的可获得性需要核实。
+
+\item 政策事件的量化方法需要进一步设计（如采用文本挖掘或虚拟变量）。
+
+\item 最优滚动窗口长度需要通过预实验确定。
 \end{enumerate}
-
-
 
 \end{spacing}
 
